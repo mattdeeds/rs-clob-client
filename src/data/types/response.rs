@@ -10,6 +10,26 @@ use serde_with::{DefaultOnNull, DisplayFromStr, NoneAsEmptyString, serde_as};
 use super::{ActivityType, Side};
 use crate::types::{Address, B256, Decimal, U256};
 
+/// Deserialize `Option<B256>` from a string that may be empty.
+/// Empty string → `None`, valid hex → `Some(B256)`.
+mod optional_b256 {
+    use super::*;
+    use serde::Deserializer;
+    use std::str::FromStr;
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<B256>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        if s.is_empty() {
+            Ok(None)
+        } else {
+            B256::from_str(&s).map(Some).map_err(serde::de::Error::custom)
+        }
+    }
+}
+
 /// Deserializes an optional Side, treating empty strings as None.
 fn deserialize_optional_side<'de, D>(deserializer: D) -> Result<Option<Side>, D::Error>
 where
@@ -183,7 +203,9 @@ pub struct Trade {
     /// The outcome token asset identifier (decimal string from API).
     pub asset: U256,
     /// The market condition ID (unique market identifier).
-    pub condition_id: B256,
+    /// The API sometimes returns an empty string for this field.
+    #[serde(default, deserialize_with = "optional_b256::deserialize")]
+    pub condition_id: Option<B256>,
     /// Number of tokens traded.
     pub size: Decimal,
     /// Execution price per token.
@@ -241,8 +263,7 @@ pub struct Activity {
     pub timestamp: i64,
     /// The market condition ID (unique market identifier).
     /// Can be empty for some activity types (e.g., rewards, conversions).
-    #[serde(default)]
-    #[serde_as(as = "NoneAsEmptyString")]
+    #[serde(default, deserialize_with = "optional_b256::deserialize")]
     pub condition_id: Option<B256>,
     /// Type of activity (TRADE, SPLIT, MERGE, REDEEM, REWARD, CONVERSION).
     #[serde(rename = "type")]
